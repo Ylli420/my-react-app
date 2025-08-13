@@ -2,7 +2,8 @@ import axios from "axios";
 import { getToken } from './auth'; 
 
 const instance = axios.create({
-  baseURL: "http://127.0.0.1:8000/api",
+  baseURL: process.env.REACT_APP_API_URL,
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
     "Accept": "application/json"
