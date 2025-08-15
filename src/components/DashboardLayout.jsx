@@ -14,17 +14,19 @@ import {
   Tooltip,
   Fade,
 } from '@mui/material';
-import MenuIcon from '@mui/icons-material/Menu';
-import LogoutIcon from '@mui/icons-material/Logout';
-import DashboardIcon from '@mui/icons-material/Dashboard';
-import SavingsIcon from '@mui/icons-material/Savings';
-import ListAltIcon from '@mui/icons-material/ListAlt';
-import CurrencyExchangeIcon from '@mui/icons-material/CurrencyExchange';
-import CategoryIcon from '@mui/icons-material/Category';
-import AccountCircleIcon from '@mui/icons-material/AccountCircle';
-import DarkModeIcon from '@mui/icons-material/DarkMode';
-import LightModeIcon from '@mui/icons-material/LightMode';
-import NotificationsIcon from '@mui/icons-material/Notifications';
+import {
+  Menu as MenuIcon,
+  Logout as LogoutIcon,
+  Dashboard as DashboardIcon,
+  Savings as SavingsIcon,
+  ListAlt as ListAltIcon,
+  CurrencyExchange as CurrencyExchangeIcon,
+  Category as CategoryIcon,
+  AccountCircle as AccountCircleIcon,
+  DarkMode as DarkModeIcon,
+  LightMode as LightModeIcon,
+  Notifications as NotificationsIcon,
+} from '@mui/icons-material';
 
 import { useTheme, ThemeProvider } from '@mui/material/styles';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -38,7 +40,7 @@ const sidebarItems = [
   { label: 'Currency Selector', path: '/exchange-rates', icon: <CurrencyExchangeIcon /> },
   { label: 'Categories', path: '/categories', icon: <CategoryIcon /> },
   { label: 'Profile', path: '/profilePage', icon: <AccountCircleIcon /> },
-  { label: 'Notifications', path: '/notifications', icon: <NotificationsIcon /> }
+  { label: 'Notifications', path: '/notifications', icon: <NotificationsIcon /> },
 ];
 
 const drawerWidth = 280;
@@ -47,11 +49,7 @@ const collapsedWidth = 70;
 const DashboardLayout = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
-
-  const [mode, setMode] = useState(() => {
-    const savedMode = localStorage.getItem('mode');
-    return savedMode === 'dark' ? 'dark' : 'light';
-  });
+  const [mode, setMode] = useState(() => localStorage.getItem('mode') || 'light');
 
   const theme = useMemo(() => SetTheme(mode), [mode]);
 
@@ -59,18 +57,15 @@ const DashboardLayout = ({ children }) => {
     localStorage.setItem('mode', mode);
   }, [mode]);
 
-  const toggleMode = () => {
-    setMode((prev) => (prev === 'light' ? 'dark' : 'light'));
-  };
+  const toggleMode = () => setMode((prev) => (prev === 'light' ? 'dark' : 'light'));
 
   const muiTheme = useTheme();
   const isMobile = useMediaQuery(muiTheme.breakpoints.down('md'));
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(true);
 
-  const handleDrawerToggle = () => {
-    setMobileOpen(!mobileOpen);
-  };
+  const handleDrawerToggle = () => setMobileOpen(!mobileOpen);
 
   const drawer = (
     <Box
@@ -78,26 +73,18 @@ const DashboardLayout = ({ children }) => {
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        bgcolor: 'background.default',
-        borderRight: `1px solid ${theme.palette.divider}`,
-        boxShadow: '2px 0 8px rgba(0,0,0,0.1)',
-        userSelect: 'none',
-        fontFamily: "'Roboto', sans-serif",
         overflowX: 'hidden',
-        transition: 'width 0.4s ease-in-out',
-        width: collapsed ? collapsedWidth : drawerWidth,
+        transition: 'width 0.3s ease',
+        width: collapsed && !isMobile ? collapsedWidth : drawerWidth,
+        bgcolor: 'transparent',
       }}
     >
       {/* Navigation List */}
       <List sx={{ flexGrow: 1, mt: 10 }}>
-        {sidebarItems.map(({ label, path, icon }, index) => {
+        {sidebarItems.map(({ label, path, icon }) => {
           const selected = location.pathname === path;
           return (
-            <Tooltip
-              title={collapsed ? label : ''}
-              placement="right"
-              key={path}
-            >
+            <Tooltip title={collapsed && !isMobile ? label : ''} placement="right" key={path}>
               <ListItemButton
                 selected={selected}
                 onClick={() => {
@@ -119,39 +106,35 @@ const DashboardLayout = ({ children }) => {
                   '&:hover': {
                     bgcolor: 'primary.light',
                     color: 'primary.main',
-                    boxShadow:
-                      mode === 'light'
-                        ? '0 4px 12px rgba(81,118,100,0.6)'
-                        : '0 4px 12px rgba(53,81,58,0.9)',
                   },
                 }}
               >
                 <ListItemIcon
                   sx={{
                     color: selected ? 'primary.main' : 'text.secondary',
-                    minWidth: collapsed ? 'auto' : 40,
-                    mr: collapsed ? 0 : 2,
+                    minWidth: collapsed && !isMobile ? 'auto' : 40,
+                    mr: collapsed && !isMobile ? 0 : 2,
                     justifyContent: 'center',
                   }}
                 >
                   {icon}
                 </ListItemIcon>
-                <Fade in={!collapsed} timeout={collapsed ? 100 : 400}>
-                 <ListItemText
-  primary={
-    <Typography
-      variant="body2"
-      fontWeight={600}
-      sx={{
-        opacity: collapsed ? 0 : 1,
-        transition: 'opacity 0.3s ease-in-out',
-        whiteSpace: 'nowrap',
-      }}
-    >
-      {label}
-    </Typography>
-  }
-/>
+                <Fade in={!collapsed || isMobile} timeout={300}>
+                  <ListItemText
+                    primary={
+                      <Typography
+                        variant="body2"
+                        fontWeight={600}
+                        sx={{
+                          opacity: collapsed && !isMobile ? 0 : 1,
+                          transition: 'opacity 0.3s ease-in-out',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {label}
+                      </Typography>
+                    }
+                  />
                 </Fade>
               </ListItemButton>
             </Tooltip>
@@ -159,7 +142,7 @@ const DashboardLayout = ({ children }) => {
         })}
       </List>
 
-      {/* Logout Button */}
+      {/* Logout */}
       <Box sx={{ p: 3, borderTop: `1px solid ${theme.palette.divider}` }}>
         <ListItemButton
           onClick={() => {
@@ -176,11 +159,11 @@ const DashboardLayout = ({ children }) => {
               bgcolor: 'error.light',
               color: 'error.dark',
             },
-            justifyContent: collapsed ? 'center' : 'flex-start',
+            justifyContent: collapsed && !isMobile ? 'center' : 'flex-start',
           }}
         >
-          <LogoutIcon sx={{ mr: collapsed ? 0 : 1 }} />
-          <Fade in={!collapsed} timeout={300}>
+          <LogoutIcon sx={{ mr: collapsed && !isMobile ? 0 : 1 }} />
+          <Fade in={!collapsed || isMobile} timeout={300}>
             <ListItemText primary="Logout" />
           </Fade>
         </ListItemButton>
@@ -190,88 +173,38 @@ const DashboardLayout = ({ children }) => {
 
   return (
     <ThemeProvider theme={theme}>
-      <Box sx={{ display: 'flex', height: '100vh', bgcolor: 'primary.light' }}>
-        {/* Mobile AppBar */}
-        {isMobile && (
-          <AppBar
-            position="fixed"
-            sx={{ bgcolor: 'primary.main', zIndex: theme.zIndex.drawer + 1 }}
-            elevation={4}
-          >
-            <Toolbar>
+      <Box sx={{ display: 'flex', height: '100vh', width: '100vw' }}>
+        {/* AppBar */}
+        <AppBar
+          position="fixed"
+          sx={{ zIndex: theme.zIndex.drawer + 1, bgcolor: 'primary.main' }}
+        >
+          <Toolbar>
+            {isMobile && (
               <IconButton
                 edge="start"
                 onClick={handleDrawerToggle}
-                aria-label="open drawer"
-                sx={{ color: theme.palette.primary.contrastText, mr: 2 }}
+                sx={{ mr: 2, color: 'inherit' }}
               >
                 <MenuIcon />
               </IconButton>
-
-              <Typography
-                variant="h6"
-                noWrap
-                sx={{ fontWeight: 'bold', flexGrow: 1, color: theme.palette.primary.contrastText }}
-              >
-                Finance Tracker
-              </Typography>
-
-              <IconButton
-                onClick={toggleMode}
-                aria-label="toggle dark mode"
-                sx={{
-                  color:
-                    mode === 'light'
-                      ? theme.palette.primary.contrastText
-                      : theme.palette.text.primary,
-                }}
-              >
-                {mode === 'light' ? <DarkModeIcon /> : <LightModeIcon />}
-              </IconButton>
-            </Toolbar>
-          </AppBar>
-        )}
-
-        {/* Desktop AppBar */}
-        {!isMobile && (
-          <AppBar
-            position="fixed"
-            sx={{ bgcolor: 'primary.main', zIndex: theme.zIndex.drawer + 1 }}
-            elevation={4}
-          >
-            <Toolbar>
-              <Typography
-                variant="h6"
-                noWrap
-                sx={{ fontWeight: 'bold', flexGrow: 1, color: 'white' }}
-              >
-                <a href='/' style={{ color: 'inherit', textDecoration: 'none' }}>Finance Tracker</a>
-              </Typography>
-              <IconButton
-                onClick={toggleMode}
-                aria-label="toggle dark mode"
-                sx={{
-                  color:
-                    mode === 'light'
-                      ? theme.palette.primary.contrastText
-                      : theme.palette.text.primary,
-                }}
-              >
-                {mode === 'light' ? <DarkModeIcon /> : <LightModeIcon />}
-              </IconButton>
-            </Toolbar>
-          </AppBar>
-        )}
+            )}
+            <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 'bold', color: 'white' }}>
+<a href="/" style={{ color: 'white', outline: 'none', textDecoration: 'none' }}>
+  Finance Tracker
+</a>            </Typography>
+            <IconButton onClick={toggleMode} sx={{ color: 'inherit' }}>
+              {mode === 'light' ? <DarkModeIcon /> : <LightModeIcon />}
+            </IconButton>
+          </Toolbar>
+        </AppBar>
 
         {/* Sidebar */}
         <Box
           component="nav"
-          sx={{
-            width: { md: collapsed ? collapsedWidth : drawerWidth },
-            flexShrink: { md: 0 },
-          }}
-          onMouseEnter={() => setCollapsed(false)}
-          onMouseLeave={() => setCollapsed(true)}
+          onMouseEnter={() => !isMobile && setCollapsed(false)}
+          onMouseLeave={() => !isMobile && setCollapsed(true)}
+          sx={{ flexShrink: 0 }}
         >
           {/* Mobile Drawer */}
           <Drawer
@@ -283,7 +216,11 @@ const DashboardLayout = ({ children }) => {
               display: { xs: 'block', md: 'none' },
               '& .MuiDrawer-paper': {
                 width: drawerWidth,
-                boxSizing: 'border-box',
+                backdropFilter: 'blur(12px)',
+                backgroundColor:
+                  mode === 'light'
+                    ? 'rgba(255,255,255,0.85)'
+                    : 'rgba(30,30,30,0.85)',
               },
             }}
           >
@@ -297,9 +234,14 @@ const DashboardLayout = ({ children }) => {
               display: { xs: 'none', md: 'block' },
               '& .MuiDrawer-paper': {
                 width: collapsed ? collapsedWidth : drawerWidth,
-                transition: 'width 0.4s ease-in-out',
+                transition: 'width 0.3s ease',
                 overflowX: 'hidden',
-                boxSizing: 'border-box',
+                backdropFilter: 'blur(12px)',
+                backgroundColor:
+                  mode === 'light'
+                    ? 'rgba(255,255,255,0.6)'
+                    : 'rgba(30,30,30,0.6)',
+                borderRight: `1px solid ${theme.palette.divider}`,
               },
             }}
             open
@@ -308,22 +250,22 @@ const DashboardLayout = ({ children }) => {
           </Drawer>
         </Box>
 
-        {/* Main Content */}
-        <Box
-          component="main"
-          sx={{
-            flexGrow: 1,
-            p: { xs: 2, md: 4 },
-            width: {
-              md: `calc(100% - ${collapsed ? collapsedWidth : drawerWidth}px)`,
-            },
-            mt: { xs: 7, md: 0 },
-            transition: 'width 0.4s ease-in-out',
-            overflowY: 'auto',
-          }}
-        >
-          {children}
-        </Box>
+       {/* Main Content */}
+<Box
+  component="main"
+  sx={{
+    flexGrow: 1,
+    pt: { xs: 0, md: 8 }, 
+    px: { xs: 0, md: 4 },
+    overflowX: 'hidden',
+    overflowY: 'auto',
+    minHeight: '100vh',  
+    boxSizing: 'border-box',
+    bgcolor: theme.palette.background.paper,
+  }}
+>
+  {children}
+</Box>
       </Box>
     </ThemeProvider>
   );

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from '../axios';
+import { TbCategoryPlus } from "react-icons/tb";
 import {
   Box,
   Typography,
@@ -19,9 +20,12 @@ import {
   Select,
   FormControl,
   InputLabel,
+  Card,
+  Avatar
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
+import CategoryImage from '../pages/categories.png'; // placeholder image
 
 const CategoriesPage = () => {
   const [categories, setCategories] = useState([]);
@@ -110,57 +114,78 @@ const CategoriesPage = () => {
     }
   };
 
-  // Filter categories based on the selected type
   const filteredCategories = filter === 'all'
     ? categories
     : categories.filter((category) => category.type === filter);
 
-  // Pagination logic
   const indexOfLastItem = currentPage * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentCategories = filteredCategories.slice(indexOfFirstItem, indexOfLastItem);
   const totalPages = Math.ceil(filteredCategories.length / itemsPerPage);
 
+  const incomeCount = categories.filter(c => c.type === 'income').length;
+  const expenseCount = categories.filter(c => c.type === 'expense').length;
+
   return (
-    <Box maxWidth={600} mx="auto" p={2} borderRadius={3}
-      boxShadow={3} bgcolor="primary.light">
-      <Typography
-        variant="h4"
-        mt={6}
-        ml={26}
-        gutterBottom
-        sx={{ color: 'text.primary', fontWeight: 'bold' }}
-      >
-        Categories
-      </Typography>
+    <Box maxWidth={800} mx="auto" p={3} borderRadius={3} boxShadow={3} bgcolor="background.paper" mt={3}>
 
-      {/* Filter Section */}
-     <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', mb: 2 }}>
-  <FormControl sx={{ minWidth: 440 }}>
-    <InputLabel>Filter by Type</InputLabel>
-    <Select
-      value={filter}
-      onChange={(e) => setFilter(e.target.value)}
-      label="Filter by Type"
-    >
-      <MenuItem value="all">All</MenuItem>
-      <MenuItem value="income">Income</MenuItem>
-      <MenuItem value="expense">Expense</MenuItem>
-    </Select>
-  </FormControl>
+      {/* Hero Image */}
+      <Box display="flex" justifyContent="center" mb={4}>
+        <Avatar
+          variant="rounded"
+          src={CategoryImage}
+          sx={{ width: {md:800, sm:400, xs:400}, height: {md:330, sm:250, xs:250} }}
+        />
+      </Box>
 
-  <Button
-    variant="contained"
-    onClick={handleAddClick}
-    sx={{
-      bgcolor: 'primary.main',
-      '&:hover': { bgcolor: 'primary.dark' },
-      height: '56px' // match Select height
-    }}
-  >
-    Add Category
-  </Button>
-</Box>
+      {/* Header */}
+      <Box display="flex" alignItems="center" mb={3} flexDirection={theme.breakpoints.down('sm') ? 'column' : 'row'}>
+        <TbCategoryPlus  sx={{ color: 'primary.main'}}  size={32} style={{ marginRight: 8, marginBottom: 0 }} />
+        <Typography variant="h4" fontWeight="bold"  sx={{ color: 'primary.main'}} >
+          Categories Dashboard
+        </Typography>
+      </Box>
+
+      {/* Info Cards */}
+      <Box display="flex" flexWrap="wrap" gap={2} mb={4}>
+        <Card sx={{ flex: '1 1 120px', p: 2, textAlign: 'center', bgcolor: 'primary.light' }}>
+          <Typography>Total Categories</Typography>
+          <Typography fontWeight="bold">{categories.length}</Typography>
+        </Card>
+        <Card sx={{ flex: '1 1 120px', p: 2, textAlign: 'center', bgcolor: 'primary.light' }}>
+          <Typography>Income Categories</Typography>
+          <Typography fontWeight="bold">{incomeCount}</Typography>
+        </Card>
+        <Card sx={{ flex: '1 1 120px', p: 2, textAlign: 'center', bgcolor: 'primary.light' }}>
+          <Typography>Expense Categories</Typography>
+          <Typography fontWeight="bold">{expenseCount}</Typography>
+        </Card>
+      </Box>
+
+      {/* Filter & Add */}
+      <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
+        <FormControl sx={{ minWidth:{md:300, xs:222, sm:222} }}>
+          <InputLabel>Filter by Type</InputLabel>
+          <Select
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            label="Filter by Type"
+          >
+            <MenuItem value="all">All</MenuItem>
+            <MenuItem value="income">Income</MenuItem>
+            <MenuItem value="expense">Expense</MenuItem>
+          </Select>
+        </FormControl>
+
+        <Button
+          variant="contained"
+          onClick={handleAddClick}
+          sx={{ bgcolor: 'primary.main', '&:hover': { bgcolor: 'primary.dark' }, height: '56px' }}
+        >
+          Add Category
+        </Button>
+      </Box>
+
       {loading ? (
         <Typography color="text.secondary">Loading categories...</Typography>
       ) : filteredCategories.length === 0 ? (
@@ -185,16 +210,16 @@ const CategoriesPage = () => {
                         edge="end"
                         aria-label="delete"
                         onClick={() => handleDelete(category.id)}
-                        sx={{ color: 'primary.dark' }}
+                        sx={{ color: 'error.main' }}
                       >
                         <DeleteIcon />
                       </IconButton>
                     </>
                   }
+                  sx={{ '&:hover': { bgcolor: 'grey.100' }, transition: '0.2s' }}
                 >
                   <ListItemText
                     primary={category.name}
-                    sx={{ color: 'text.secondary' }}
                     secondary={category.type.charAt(0).toUpperCase() + category.type.slice(1)}
                   />
                 </ListItem>
@@ -203,7 +228,7 @@ const CategoriesPage = () => {
             ))}
           </List>
 
-          {/* Pagination Controls */}
+          {/* Pagination */}
           {totalPages > 1 && (
             <Box display="flex" justifyContent="center" alignItems="center" mt={2}>
               <Button
@@ -226,12 +251,12 @@ const CategoriesPage = () => {
         </>
       )}
 
-      {/* Dialog for add/edit */}
+      {/* Dialog */}
       <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)}>
-        <DialogTitle sx={{ bgcolor: 'background.paper', color: 'text.primary' }}>
+        <DialogTitle>
           {editingId ? 'Edit Category' : 'Add Category'}
         </DialogTitle>
-        <DialogContent sx={{ pt: 1, bgcolor: 'background.default' }}>
+        <DialogContent sx={{ pt: 1 }}>
           <TextField
             autoFocus
             margin="dense"
@@ -240,7 +265,6 @@ const CategoriesPage = () => {
             value={formData.name}
             onChange={handleChange}
             fullWidth
-            sx={{ bgcolor: 'background.paper' }}
           />
           <TextField
             select
@@ -250,7 +274,6 @@ const CategoriesPage = () => {
             onChange={handleChange}
             fullWidth
             margin="dense"
-            sx={{ bgcolor: 'background.paper' }}
           >
             <MenuItem value="income">Income</MenuItem>
             <MenuItem value="expense">Expense</MenuItem>
@@ -261,20 +284,13 @@ const CategoriesPage = () => {
             </Typography>
           )}
         </DialogContent>
-        <DialogActions sx={{ bgcolor: 'background.paper' }}>
-          <Button onClick={() => setDialogOpen(false)} color="primary">
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={handleSubmit}
-            color="primary"
-          >
+        <DialogActions>
+          <Button onClick={() => setDialogOpen(false)}>Cancel</Button>
+          <Button variant="contained" onClick={handleSubmit}>
             {editingId ? 'Update' : 'Add'}
           </Button>
         </DialogActions>
       </Dialog>
-      
     </Box>
   );
 };

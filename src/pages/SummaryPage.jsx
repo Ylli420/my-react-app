@@ -1,852 +1,965 @@
-import React, { useEffect, useState, useRef, useMemo } from 'react';
-import axios from '../axios';
-import { useTheme } from '@mui/material/styles';
-import DownloadIcon from '@mui/icons-material/Download';
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import axios from "../axios";
 import {
   Box,
   Typography,
   CircularProgress,
-  Alert,
   Paper,
   Stack,
   LinearProgress,
-  MenuItem,
-  Select,
-  FormControl,
-  Button,
-  Tabs,
-  Tab,
-  useMediaQuery,
   Divider,
-
-} from '@mui/material';
+  useMediaQuery,
+  Alert,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  Chip,
+  Tooltip as MuiTooltip,
+  Grid,
+  IconButton,
+  TableContainer,
+  TablePagination,
+} from "@mui/material";
+import { useTheme } from "@mui/material/styles";
 
 import {
   Chart as ChartJS,
   ArcElement,
-  BarElement,
   CategoryScale,
   LinearScale,
+  BarElement,
   PointElement,
   LineElement,
   Tooltip,
   Legend,
   Filler,
-  TimeScale,
-} from 'chart.js';
+} from "chart.js";
+import { Bar, Doughnut, Line } from "react-chartjs-2";
 
-import 'chartjs-adapter-date-fns';
-
-import zoomPlugin from 'chartjs-plugin-zoom';
-import ChartDataLabels from 'chartjs-plugin-datalabels';
-
-import { Doughnut, Bar, Line } from 'react-chartjs-2';
-
-import chroma from 'chroma-js';
-
-import { motion, AnimatePresence } from 'framer-motion';
+import {
+  ArrowUpward,
+  ArrowDownward,
+  TrendingUp,
+  Savings,
+  AttachMoney,
+  CreditCard,
+  PieChartOutline,
+  QueryStats,
+  FileDownload,
+} from "@mui/icons-material";
 
 ChartJS.register(
   ArcElement,
-  BarElement,
   CategoryScale,
   LinearScale,
+  BarElement,
   PointElement,
   LineElement,
   Tooltip,
   Legend,
-  Filler,
-  TimeScale,
-  zoomPlugin,
-  ChartDataLabels
+  Filler
 );
 
-const formatCurrency = (num) =>
-  num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const formatCurrency = (n) =>
+  (Number(n) || 0).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 
-const downloadImage = (chartRef, filename) => {
-  if (!chartRef.current) return;
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v || 0));
+
+const downloadChart = (chartRef, filename) => {
+  if (!chartRef?.current) return;
   const url = chartRef.current.toBase64Image();
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
 };
 
-function TabPanel(props) {
-  const { children, value, index, ...other } = props;
-
-  return (
-    <div
-      role="tabpanel"
-      hidden={value !== index}
-      id={`summary-tabpanel-${index}`}
-      aria-labelledby={`summary-tab-${index}`}
-      {...other}
-    >
-      {value === index && <Box sx={{ py: 3 }}>{children}</Box>}
-    </div>
-  );
+function Sparkline({ values = [] }) {
+  const data = {
+    labels: values.map((_, i) => i + 1),
+    datasets: [
+      {
+        data: values,
+        borderWidth: 2,
+        tension: 0.35,
+        fill: true,
+        borderColor: "rgba(59,130,246,1)",
+        backgroundColor: "rgba(59,130,246,0.15)",
+        pointRadius: 0,
+      },
+    ],
+  };
+  const options = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false }, tooltip: { enabled: false } },
+    scales: {
+      x: { display: false, grid: { display: false } },
+      y: { display: false, grid: { display: false } },
+    },
+  };
+  return <Line data={data} options={options} />;
 }
 
-const generateCategoryColors = (count, baseColors) => {
-  if (count === 0) return [];
-  if (count === 1) return [baseColors[0]];
-  return chroma.scale(baseColors).mode('lab').colors(count);
-};
-
-const SummaryPage = () => {
+export default function SummaryPage() {
   const theme = useTheme();
-  const isSmUp = useMediaQuery(theme.breakpoints.up('sm'));
+  const isSm = useMediaQuery(theme.breakpoints.down("sm"));
 
-  // State per section loading
-  const [loadingSummary, setLoadingSummary] = useState(true);
-  const [loadingDetailed, setLoadingDetailed] = useState(true);
-  const [loadingCategories, setLoadingCategories] = useState(true);
-  const [loadingTransactions, setLoadingTransactions] = useState(true);
 
   const [summary, setSummary] = useState(null);
-  const [monthlySummary, setMonthlySummary] = useState(null);
-  const [errorSummary, setErrorSummary] = useState('');
-  const [errorDetailed, setErrorDetailed] = useState('');
-  const [errorCategories, setErrorCategories] = useState('');
-  const [errorTransactions, setErrorTransactions] = useState('');
+  const [monthlySummary, setMonthlySummary] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [transactions, setTransactions] = useState([]);
 
-  const [lineFilter, setLineFilter] = useState('both');
-  const [incomeCategories, setIncomeCategories] = useState([]);
-  const [expenseCategories, setExpenseCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const [tab, setTab] = useState(0);
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  // Date selectors - let user pick month/year dynamically
-  const currentDate = new Date();
-  const [selectedYear, setSelectedYear] = useState(currentDate.getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState(currentDate.getMonth());
-
-  const lineChartRef = useRef();
-
-  const months = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
-  ];
-
-  // Year range for selector: currentYear -5 to currentYear +1 (adjust as needed)
-  const yearRange = Array.from(
-    { length: 7 },
-    (_, i) => currentDate.getFullYear() - 5 + i
-  );
-
-  // Fetch summary
-  const fetchSummary = async () => {
-    setLoadingSummary(true);
-    setErrorSummary('');
-    try {
-      const res = await axios.get('/summary');
-      setSummary(res.data);
-    } catch {
-      setErrorSummary('Failed to load summary. Please try again later.');
-    } finally {
-      setLoadingSummary(false);
-    }
-  };
-
-  // Fetch detailed monthly summary for selected month/year
-  const fetchDetailedSummary = async () => {
-    setLoadingDetailed(true);
-    setErrorDetailed('');
-    try {
-      const res = await axios.get('/summary/detailed', {
-        params: {
-          interval: 'monthly',
-          year: selectedYear,
-          month: selectedMonth + 1,
-        },
-      });
-      setMonthlySummary(res.data.monthly || []);
-    } catch {
-      setErrorDetailed('Failed to load detailed summary.');
-    } finally {
-      setLoadingDetailed(false);
-    }
-  };
-
-  const fetchCategories = async () => {
-    setLoadingCategories(true);
-    setErrorCategories('');
-    try {
-      const res = await axios.get('/categories');
-      const cats = res.data;
-
-      // Generate distinct colors for income/expense categories
-      const incomeCount = cats.filter((c) => c.type === 'income').length;
-      const expenseCount = cats.filter((c) => c.type === 'expense').length;
-
-      const incomeColors = generateCategoryColors(incomeCount, [
-        theme.palette.success.main,
-        theme.palette.success.light,
-        theme.palette.success.dark,
-      ]);
-      const expenseColors = generateCategoryColors(expenseCount, [
-        theme.palette.error.main,
-        theme.palette.error.light,
-        theme.palette.error.dark,
-      ]);
-
-      setIncomeCategories(
-        cats
-          .filter((c) => c.type === 'income')
-          .map((c, idx) => ({
-            label: c.name,
-            value: 0,
-            color: incomeColors[idx],
-          }))
-      );
-
-      setExpenseCategories(
-        cats
-          .filter((c) => c.type === 'expense')
-          .map((c, idx) => ({
-            label: c.name,
-            value: 0,
-            color: expenseColors[idx],
-          }))
-      );
-    } catch (err) {
-      setErrorCategories('Failed to load categories.');
-      console.error('Failed to load categories', err);
-    } finally {
-      setLoadingCategories(false);
-    }
-  };
-
-  const fetchCategoryTotals = async () => {
-    setLoadingTransactions(true);
-    setErrorTransactions('');
-    try {
-      const res = await axios.get('/transactions');
-      const transactions = res.data;
-
-      const sumByCategory = (type) =>
-        transactions
-          .filter((t) => t.type === type)
-          .reduce((acc, t) => {
-            const catName = t.category?.name || 'Uncategorized';
-            const amount = parseFloat(t.amount) || 0;
-            acc[catName] = (acc[catName] || 0) + amount;
-            return acc;
-          }, {});
-
-      const incomeTotals = sumByCategory('income');
-      const expenseTotals = sumByCategory('expense');
-
-      setIncomeCategories((prev) =>
-        prev.map((c) => ({ ...c, value: incomeTotals[c.label] || 0 }))
-      );
-
-      setExpenseCategories((prev) =>
-        prev.map((c) => ({ ...c, value: expenseTotals[c.label] || 0 }))
-      );
-    } catch (err) {
-      setErrorTransactions('Failed to load transactions.');
-      console.error('Failed to load transactions', err);
-    } finally {
-      setLoadingTransactions(false);
-    }
-  };
+  const barRef = useRef(null);
+  const donutExpenseRef = useRef(null);
+  const donutIncomeRef = useRef(null);
+  const cashFlowRef = useRef(null);
+  const stackedAreaRef = useRef(null);
 
   useEffect(() => {
-    fetchSummary();
-    fetchCategories();
-    fetchCategoryTotals();
+    let mounted = true;
+    (async () => {
+      try {
+        const [sumRes, monthlyRes, catRes, txRes] = await Promise.all([
+          axios.get("/summary"),
+          axios.get("/summary/detailed", { params: { interval: "monthly" } }),
+          axios.get("/categories"),
+          axios.get("/transactions"),
+        ]);
+        if (!mounted) return;
+        setSummary(sumRes.data || {});
+        setMonthlySummary(monthlyRes.data?.monthly || []);
+        setCategories(catRes.data || []);
+        setTransactions(txRes.data || []);
+      } catch (e) {
+        setError("Failed to load dashboard data.");
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  useEffect(() => {
-    fetchDetailedSummary();
-  }, [selectedMonth, selectedYear]);
-
-  const handleTabChange = (e, newValue) => setTab(newValue);
-
-  const doughnutIncomeData = useMemo(() => ({
-    labels: incomeCategories.map((c) => c.label),
-    datasets: [
-      {
-        data: incomeCategories.map((c) => c.value),
-        backgroundColor: incomeCategories.map((c) => c.color),
-        hoverOffset: 30,
-hoverBorderColor: theme.palette.primary.main,
-      },
-    ],
-  }), [incomeCategories]);
-
-  const doughnutExpenseData = useMemo(() => ({
-    labels: expenseCategories.map((c) => c.label),
-    datasets: [
-      {
-        data: expenseCategories.map((c) => c.value),
-        backgroundColor: expenseCategories.map((c) => c.color),
-        hoverOffset: 30,
-      },
-    ],
-  }), [expenseCategories]);
-
-  const doughnutOptions = useMemo(() => ({
-  cutout: '60%',
-  maintainAspectRatio: false,
-  animation: {
-    animateScale: true,
-    animateRotate: true,
-  },
-  plugins: {
-    legend: { position: 'right', labels: { color: theme.palette.text.primary } },
-    datalabels: {
-      color: theme.palette.text.primary,
-      formatter: (value, ctx) => {
-        const label = ctx.chart.data.labels[ctx.dataIndex];
-        return `${label}\n€${formatCurrency(value)}`;
-      },
-      font: { weight: 'bold' },
-    },
-  },
-}), [theme.palette.text.primary]);
-
-  const { totalIncome = 0, totalExpense = 0, totalSavings = 0, savingsGoalTotal = 0 } = summary || {};
-  const balance = totalIncome - totalExpense;
-  const savingsPercent = savingsGoalTotal > 0 ? Math.min(100, (totalSavings / savingsGoalTotal) * 100) : 0;
-
-  const barData = useMemo(() => ({
-    labels: ['Savings Goal'],
-    datasets: [
-      {
-        label: 'Saved',
-        data: [totalSavings],
-        backgroundColor: theme.palette.info.main,
-        barThickness: 30,
-      },
-      {
-        label: 'Remaining',
-        data: [Math.max(savingsGoalTotal - totalSavings, 0)],
-        backgroundColor: theme.palette.grey[300],
-        barThickness: 26,
-      },
-    ],
-  }), [totalSavings, savingsGoalTotal, theme.palette]);
-
-  const barOptions = useMemo(() => ({
-    indexAxis: 'y',
-    responsive: true,
-    plugins: {
-      legend: { position: 'top', labels: { color: theme.palette.text.primary } },
-      tooltip: {
-        callbacks: {
-          label: (ctx) => `€${formatCurrency(ctx.parsed.x)}`,
-        },
-      },
-    },
-    scales: {
-      x: {
-        stacked: true,
-        ticks: {
-          color: theme.palette.text.primary,
-          callback: (val) => `€${formatCurrency(val)}`,
-        },
-        grid: { color: theme.palette.divider },
-      },
-      y: {
-        stacked: true,
-        ticks: { color: theme.palette.text.primary },
-        grid: { color: theme.palette.divider },
-      },
-    },
-  }), [theme.palette]);
-
-  const prepareLineData = (data) => {
-    if (!data) return null;
-
-    const datasets = [];
-    if (lineFilter === 'both' || lineFilter === 'income') {
-      datasets.push({
-        label: 'Income',
-        data: data.map((d) => d.income),
-        borderColor: theme.palette.success.main,
-        backgroundColor: theme.palette.success.light,
-        fill: true,
-        tension: 0.3,
-        pointRadius: 3,
-      });
-    }
-    if (lineFilter === 'both' || lineFilter === 'expense') {
-      datasets.push({
-        label: 'Expense',
-        data: data.map((d) => d.expense),
-        borderColor: theme.palette.error.main,
-        backgroundColor: theme.palette.error.light,
-        fill: true,
-        tension: 0.3,
-        pointRadius: 3,
-      });
-    }
-    return {
-      labels: data.map((d) => new Date(d.date)),
-      datasets,
-    };
-  };
-
-  const lineOptions = useMemo(() => ({
-    responsive: true,
-    interaction: {
-      mode: 'nearest',
-      intersect: false,
-    },
-    animation: {
-      duration: 700,
-      easing: 'easeOutQuart',
-    },
-    plugins: {
-      zoom: {
-        zoom: {
-          wheel: { enabled: false },
-          pinch: { enabled: false },
-          mode: 'x',
-        },
-        pan: {
-          enabled: false,
-        },
-      },
-    },
-    scales: {
-      x: {
-        type: 'time',
-        time: {
-          unit: 'month',
-          tooltipFormat: 'PP',
-        },
-        title: {
-          display: true,
-          text: 'Date',
-          color: theme.palette.text.primary,
-        },
-        ticks: { color: theme.palette.text.primary },
-        grid: { color: theme.palette.divider },
-      },
-      y: {
-        beginAtZero: true,
-        title: {
-          display: true,
-          text: 'Amount (€)',
-          color: theme.palette.text.primary,
-        },
-        ticks: { color: theme.palette.text.primary },
-        grid: { color: theme.palette.divider },
-      },
-    },
-  }), [theme.palette]);
-
-  const chartData = useMemo(() => prepareLineData(monthlySummary), [monthlySummary, lineFilter]);
-
-
- const SummaryCards = ({ summary = {} }) => {
-  const theme = useTheme();
-  const isSmUp = useMediaQuery(theme.breakpoints.up('sm'));
-
- const {
+  const {
     totalIncome = 0,
     totalExpense = 0,
     totalSavings = 0,
     savingsGoalTotal = 0,
-  } = summary;
-
+  } = summary || {};
   const balance = totalIncome - totalExpense;
-  const savingsPercent = savingsGoalTotal > 0
-    ? (totalSavings / savingsGoalTotal) * 100
+  const savingsPercent = savingsGoalTotal
+    ? clamp((totalSavings / savingsGoalTotal) * 100, 0, 100)
     : 0;
 
-  const cards = [
-    {
-      title: 'Income',
-      value: totalIncome,
-      color: theme.palette.success.main,
-      trend: totalIncome >= 0 ? 'up' : 'down',
-    },
-    {
-      title: 'Expenses',
-      value: totalExpense,
-      color: theme.palette.error.light,
-      trend: totalExpense >= 0 ? 'up' : 'down',
-    },
-    {
-      title: 'Balance',
-      value: balance,
-      color: balance >= 0
-        ? theme.palette.primary.lightBlue
-        : theme.palette.primary.blue,
-      trend: balance >= 0 ? 'up' : 'down',
-    },
-    {
-      title: 'Savings',
-      value: `${savingsPercent.toFixed(1)}%`,
-      isProgress: true,
-      progressValue: savingsPercent,
-      progressLabel: `€${formatCurrency(totalSavings)} / €${formatCurrency(savingsGoalTotal)}`,
-      color: theme.palette.info.main,
-    },
-  ];
-
-  return (
-    <Stack
-      direction={isSmUp ? 'row' : 'column'}
-      spacing={3}
-      justifyContent="center"
-      mb={6}
-    >
-      {cards.map(
-        ({ title, value, color, isProgress, progressValue, progressLabel, trend }) => (
-          <Paper
-            key={title}
-            elevation={3}
-            sx={{
-              flex: 1,
-              p: 3,
-              borderRadius: 2,
-              backgroundColor: theme.palette.background.paper,
-              minWidth: 220,
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              boxShadow: theme.shadows[3],
-            }}
-          >
-            <Typography
-              variant="subtitle2"
-              color="text.secondary"
-              sx={{ letterSpacing: 0.5 }}
-              gutterBottom
-            >
-              {title}
-            </Typography>
-
-            <Divider sx={{ my: 1 }} />
-
-            {!isProgress ? (
-              <Stack direction="row" alignItems="center" justifyContent="center" spacing={1}>
-                <Typography variant="h4" fontWeight="bold" color={color}>
-                  €{formatCurrency(value)}
-                </Typography>
-                {trend === 'up' ? (
-                  <ArrowUpwardIcon sx={{ color, fontSize: 24 }} />
-                ) : (
-                  <ArrowDownwardIcon sx={{ color, fontSize: 24 }} />
-                )}
-              </Stack>
-            ) : (
-              <>
-                <Typography variant="h4" fontWeight="bold" color={color} mb={1}>
-                  {value}
-                </Typography>
-                <Typography variant="body2" color="text.secondary" mb={1}>
-                  {progressLabel}
-                </Typography>
-                <LinearProgress
-                  variant="determinate"
-                  value={progressValue}
-                  sx={{ height: 10, borderRadius: 5 }}
-                  color="info"
-                />
-              </>
-            )}
-          </Paper>
-        )
-      )}
-    </Stack>
+  const monthLabels = useMemo(
+    () => monthlySummary.map((d) => d.month || ""),
+    [monthlySummary]
   );
-};
+  const monthlyIncome = useMemo(
+    () => monthlySummary.map((d) => d.income || 0),
+    [monthlySummary]
+  );
+  const monthlyExpense = useMemo(
+    () => monthlySummary.map((d) => d.expense || 0),
+    [monthlySummary]
+  );
+  const monthlyBalance = useMemo(
+    () => monthlySummary.map((d) => (d.income || 0) - (d.expense || 0)),
+    [monthlySummary]
+  );
+
+  const expenseCategoryTotals = useMemo(() => {
+    const map = new Map();
+    transactions
+      .filter((t) => t.type === "expense")
+      .forEach((t) => {
+        const key = t.category?.name || "Uncategorized";
+        const amt = parseFloat(t.amount || 0) || 0;
+        map.set(key, (map.get(key) || 0) + amt);
+      });
+    return Array.from(map.entries())
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [transactions]);
+
+  const incomeCategoryTotals = useMemo(() => {
+    const map = new Map();
+    transactions
+      .filter((t) => t.type === "income")
+      .forEach((t) => {
+        const key = t.category?.name || "Uncategorized";
+        const amt = parseFloat(t.amount || 0) || 0;
+        map.set(key, (map.get(key) || 0) + amt);
+      });
+    return Array.from(map.entries())
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [transactions]);
+
+  const sparkIncome = useMemo(() => monthlyIncome.slice(-8), [monthlyIncome]);
+  const sparkExpense = useMemo(() => monthlyExpense.slice(-8), [monthlyExpense]);
+  const sparkBalance = useMemo(() => monthlyBalance.slice(-8), [monthlyBalance]);
+  const sparkSavings = useMemo(() => {
+    const steps = 8;
+    const end = Number(totalSavings) || 0;
+    const start = Math.max(0, end * 0.5);
+    const inc = (end - start) / (steps - 1 || 1);
+    return Array.from({ length: steps }, (_, i) => start + i * inc);
+  }, [totalSavings]);
+
+  const barStackedIncomeExpense = useMemo(
+    () => ({
+      labels: monthLabels,
+      datasets: [
+        {
+          label: "Income",
+          data: monthlyIncome,
+          backgroundColor: "rgba(34,197,94,0.75)",
+          borderRadius: 6,
+          barPercentage: 0.8,
+          categoryPercentage: 0.7,
+        },
+        {
+          label: "Expenses",
+          data: monthlyExpense,
+          backgroundColor: "rgba(239,68,68,0.75)",
+          borderRadius: 6,
+          barPercentage: 0.8,
+          categoryPercentage: 0.7,
+        },
+      ],
+    }),
+    [monthLabels, monthlyIncome, monthlyExpense]
+  );
+  const optionsBarStacked = useMemo(
+    () => ({
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: "top" },
+        tooltip: {
+          callbacks: { label: (ctx) => `€${formatCurrency(ctx.parsed.y)}` },
+        },
+      },
+      scales: {
+        x: {
+          stacked: true,
+          grid: { display: false },
+          ticks: { color: theme.palette.text.primary },
+        },
+        y: {
+          stacked: true,
+          grid: { color: theme.palette.divider },
+          ticks: {
+            color: theme.palette.text.primary,
+            callback: (v) => `€${formatCurrency(v)}`,
+          },
+        },
+      },
+    }),
+    [theme.palette.text.primary, theme.palette.divider]
+  );
+  
+  const cashFlowLine = useMemo(
+    () => ({
+      labels: monthLabels,
+      datasets: [
+        {
+          label: "Cash Flow (Balance)",
+          data: monthlyBalance,
+          fill: true,
+          borderColor: "rgba(59,130,246,1)",
+          backgroundColor: "rgba(59,130,246,0.20)",
+          tension: 0.35,
+          pointRadius: 3,
+        },
+      ],
+    }),
+    [monthLabels, monthlyBalance]
+  );
+  const optionsCashFlow = useMemo(
+    () => ({
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: { label: (ctx) => `€${formatCurrency(ctx.parsed.y)}` },
+        },
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: { color: theme.palette.text.primary },
+        },
+        y: {
+          grid: { color: theme.palette.divider },
+          ticks: {
+            color: theme.palette.text.primary,
+            callback: (v) => `€${formatCurrency(v)}`,
+          },
+        },
+      },
+    }),
+    [theme.palette.text.primary, theme.palette.divider]
+  );
 
 
-  const ChartsTabs = () => {
-    const isXs = useMediaQuery(theme.breakpoints.down('sm'));
+  const donutExpense = useMemo(
+    () => ({
+      labels: expenseCategoryTotals.map((c) => c.label),
+      datasets: [
+        {
+          data: expenseCategoryTotals.map((c) => c.value),
+          backgroundColor: [
+            "#ef4444",
+            "#f59e0b",
+            "#10b981",
+            "#3b82f6",
+            "#8b5cf6",
+            "#06b6d4",
+            "#f472b6",
+            "#84cc16",
+            "#a855f7",
+            "#f97316",
+          ],
+          borderWidth: 1,
+        },
+      ],
+    }),
+    [expenseCategoryTotals]
+  );
+  const donutIncome = useMemo(
+    () => ({
+      labels: incomeCategoryTotals.map((c) => c.label),
+      datasets: [
+        {
+          data: incomeCategoryTotals.map((c) => c.value),
+          backgroundColor: [
+            "#22c55e",
+            "#3b82f6",
+            "#14b8a6",
+            "#a855f7",
+            "#84cc16",
+            "#06b6d4",
+            "#f59e0b",
+            "#10b981",
+            "#8b5cf6",
+            "#0ea5e9",
+          ],
+          borderWidth: 1,
+        },
+      ],
+    }),
+    [incomeCategoryTotals]
+  );
+const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
 
+const optionsDonut = useMemo(() => ({
+  responsive: true,
+  maintainAspectRatio: false,
+  cutout: "62%",
+  plugins: {
+    legend: {
+      position: "bottom",
+      labels: {
+        font: {
+          size: isMobile ? 10 : 14,
+        },
+        boxWidth: isMobile ? 10 : 14,
+        padding: isMobile ? 6 : 10,
+      },
+    },
+    tooltip: {
+      bodyFont: {
+        size: isMobile ? 10 : 12,
+      },
+      padding: isMobile ? 6 : 8,
+    },
+  },
+}), [isMobile]);
+
+
+  const transactionsSorted = useMemo(() => {
+    const parsed = transactions
+      .map((t) => ({ ...t, _date: new Date(t.date || t.createdAt || "") }))
+      .filter((t) => !isNaN(t._date))
+      .sort((a, b) => b._date - a._date);
+    return parsed;
+  }, [transactions]);
+  const pagedTx = useMemo(
+    () =>
+      transactionsSorted.slice(
+        page * rowsPerPage,
+        page * rowsPerPage + rowsPerPage
+      ),
+    [transactionsSorted, page, rowsPerPage]
+  );
+
+ 
+  const kpiCards = useMemo(
+    () => [
+      {
+        label: "Income",
+        value: `€${formatCurrency(totalIncome)}`,
+        color: "rgba(34,197,94,1)",
+        icon: <AttachMoney />,
+        trendUp: true,
+        spark: sparkIncome,
+      },
+      {
+        label: "Expenses",
+        value: `€${formatCurrency(totalExpense)}`,
+        color: "rgba(239,68,68,1)",
+        icon: <CreditCard />,
+        trendUp: false,
+        spark: sparkExpense,
+      },
+      {
+        label: "Balance",
+        value: `€${formatCurrency(balance)}`,
+        color: "rgba(59,130,246,1)",
+        icon: <TrendingUp />,
+        trendUp: balance >= 0,
+        spark: sparkBalance,
+      },
+      {
+        label: "Savings",
+        value: `${savingsPercent.toFixed(1)}%`,
+        sub: `€${formatCurrency(totalSavings)} / €${formatCurrency(
+          savingsGoalTotal
+        )}`,
+        progress: savingsPercent,
+        color: "rgba(168,85,247,1)",
+        icon: <Savings />,
+        spark: sparkSavings,
+      },
+    ],
+    [
+      totalIncome,
+      totalExpense,
+      balance,
+      savingsPercent,
+      totalSavings,
+      savingsGoalTotal,
+      sparkIncome,
+      sparkExpense,
+      sparkBalance,
+      sparkSavings,
+    ]
+  );
+
+  if (loading) {
     return (
-      <>
-        <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
-          <Tabs
-            value={tab}
-            onChange={handleTabChange}
-            centered={!isXs}
-            variant={isXs ? 'scrollable' : 'standard'}
-            scrollButtons="auto"
-            allowScrollButtonsMobile
-            aria-label="summary tabs"
-          >
-            <Tab label="Income & Expense Breakdown" />
-            <Tab label="Savings Goal Progress" />
-            <Tab label="Income & Expenses Over Time" />
-          </Tabs>
-        </Box>
-
-        <AnimatePresence exitBeforeEnter>
-          <motion.div
-            key={tab}
-            initial={{ opacity: 0, x: 50 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -50 }}
-            transition={{ duration: 0.4 }}
-          >
-            <TabPanel value={tab} index={0}>
-              {(loadingCategories || loadingTransactions) && (
-                <Box textAlign="center" py={10}>
-                  <CircularProgress />
-                  <Typography mt={2} color="text.secondary">
-                    Loading categories...
-                  </Typography>
-                </Box>
-              )}
-
-              {!loadingCategories && !loadingTransactions && (
-                <Stack
-                  direction={isSmUp ? 'row' : 'column'}
-                  spacing={4}
-                  justifyContent="center"
-                  alignItems="center"
-                >
-                  <Paper
-                    elevation={5}
-                    sx={{
-                      width: 530,
-                      height: 300,
-                      borderRadius: 2,
-                      p: 4,
-                      backgroundColor: theme.palette.background.paper,
-                      boxShadow: theme.shadows[5],
-                    }}
-                  >
-                    <Typography variant="h6" textAlign="center" mb={3} color="text.primary">
-                      Income Breakdown
-                    </Typography>
-                    <Box sx={{ height: 230 }}>
-                      <Doughnut data={doughnutIncomeData} options={doughnutOptions} />
-                    </Box>
-                  </Paper>
-
-                  <Paper
-                    elevation={5}
-                    sx={{
-                      width: 530,
-                      height: 300,
-                      borderRadius: 2,
-                      p: 4,
-                      backgroundColor: theme.palette.background.paper,
-                      boxShadow: theme.shadows[5],
-                    }}
-                  >
-                    <Typography variant="h6" textAlign="center" mb={3} color="text.primary">
-                      Expense Breakdown
-                    </Typography>
-                    <Box sx={{ height: 230 }}>
-                      <Doughnut data={doughnutExpenseData} options={doughnutOptions} />
-                    </Box>
-                  </Paper>
-                </Stack>
-              )}
-            </TabPanel>
-
-            <TabPanel value={tab} index={1}>
-              {loadingSummary ? (
-                <Box textAlign="center" py={10}>
-                  <CircularProgress />
-                  <Typography mt={2} color="text.secondary">
-                    Loading savings goal...
-                  </Typography>
-                </Box>
-              ) : (
-                <Paper
-                  elevation={5}
-                  sx={{
-                    maxWidth: 600,
-                    mx: 'auto',
-                    p: 3,
-                    borderRadius: 4,
-                    backgroundColor: theme.palette.background.paper,
-                    boxShadow: theme.shadows[5],
-                  }}
-                >
-                  <Typography variant="h6" textAlign="center" mb={4} color="text.primary">
-                    Savings Goal Progress
-                  </Typography>
-                  <Box sx={{ height: 180 }}>
-                    <Bar data={barData} options={barOptions} />
-                  </Box>
-                </Paper>
-              )}
-            </TabPanel>
-
-            <TabPanel value={tab} index={2}>
-              <Paper
-                elevation={5}
-                sx={{
-                  maxWidth: 1200,
-                  mx: 'auto',
-                  p: 3,
-                  borderRadius: 4,
-                  backgroundColor: theme.palette.background.paper,
-                  boxShadow: theme.shadows[5],
-                }}
-              >
-                <Stack
-                  direction={{ xs: 'column', sm: 'row' }}
-                  spacing={3}
-                  mb={3}
-                  justifyContent="space-between"
-                  alignItems="center"
-                  sx={{ backgroundColor: theme.palette.action.hover, p: 2, borderRadius: 2 }}
-                >
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems="center">
-                    <Typography
-                      variant="subtitle1"
-                      fontWeight="600"
-                      minWidth={160}
-                      textAlign="center"
-                      sx={{ userSelect: 'none' }}
-                    >
-                      {months[selectedMonth]} {selectedYear}
-                    </Typography>
-
-                    <FormControl size="small" sx={{ minWidth: 100 }}>
-                      <Select
-                        labelId="month-select-label"
-                        id="month-select"
-                        value={selectedMonth}
-                        onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                        aria-label="Select month"
-                      >
-                        {months.map((m, idx) => (
-                          <MenuItem key={m} value={idx}>
-                            {m}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-
-                    <FormControl size="small" sx={{ minWidth: 100 }}>
-                      <Select
-                        labelId="year-select-label"
-                        id="year-select"
-                        value={selectedYear}
-                        onChange={(e) => setSelectedYear(Number(e.target.value))}
-                        aria-label="Select year"
-                      >
-                        {yearRange.map((y) => (
-                          <MenuItem key={y} value={y}>
-                            {y}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                  </Stack>
-
-                  <Stack direction="row" spacing={2} alignItems="center">
-                    <FormControl size="small" sx={{ minWidth: 160 }}>
-                      <Select
-                        labelId="line-filter-label"
-                        value={lineFilter}
-                        label="Show Data"
-                        onChange={(e) => setLineFilter(e.target.value)}
-                      >
-                        <MenuItem value="both">Income & Expense</MenuItem>
-                        <MenuItem value="income">Income Only</MenuItem>
-                        <MenuItem value="expense">Expense Only</MenuItem>
-                      </Select>
-                    </FormControl>
-
-                    <Button
-                      variant="contained"
-                      startIcon={<DownloadIcon />}
-                      onClick={() =>
-                        downloadImage(
-                          lineChartRef,
-                          `financial_summary_${lineFilter}_${selectedYear}_${selectedMonth + 1}.png`
-                        )
-                      }
-                      disabled={!monthlySummary || monthlySummary.length === 0}
-                    >
-                      Export PNG
-                    </Button>
-                  </Stack>
-                </Stack>
-
-                <Box
-                  sx={{
-                    minHeight: 360,
-                    border: `1px solid ${theme.palette.divider}`,
-                    borderRadius: 3,
-                    p: 2,
-                    width: '97%',
-                  }}
-                >
-                  {loadingDetailed ? (
-                    <Box textAlign="center" py={10}>
-                      <CircularProgress />
-                      <Typography mt={2} color="text.secondary">
-                        Loading monthly data...
-                      </Typography>
-                    </Box>
-                  ) : monthlySummary && monthlySummary.length > 0 ? (
-                    <Line ref={lineChartRef} data={chartData} options={lineOptions} />
-                  ) : (
-                    <Typography color="text.secondary" textAlign="center" pt={6} fontWeight={600}>
-                      No data available for this month.
-                    </Typography>
-                  )}
-                </Box>
-              </Paper>
-            </TabPanel>
-          </motion.div>
-        </AnimatePresence>
-      </>
-    );
-  };
-  if (errorSummary) {
-    return (
-      <Box maxWidth={480} mx="auto" mt={10}>
-        <Alert severity="error">{errorSummary}</Alert>
+      <Box textAlign="center" py={10}>
+        <CircularProgress />
+        <Typography mt={2}>Loading dashboard...</Typography>
       </Box>
     );
   }
-  if (loadingSummary) {
+  if (error) {
     return (
-      <Box textAlign="center" mt={12}>
-        <CircularProgress color="primary" />
-        <Typography mt={2} color="text.secondary">
-          Loading summary...
-        </Typography>
+      <Box maxWidth={520} mx="auto" mt={10}>
+        <Alert severity="error">{error}</Alert>
       </Box>
     );
   }
   if (!summary) return null;
-  return (
-    <Box
-      maxWidth="lg"
-      mx="auto"
-      px={{ xs: 2, sm: 4 }}
-      mt={6}
-      mb={8}
-      sx={{ minHeight: '100vh', backgroundColor: theme.palette.primary.light }}
-    >
+
+return (
+  <Box
+    sx={{
+      p: isSm ? 2 : 4,
+      minHeight: "100vh",
+      minWidth: "100vw",
+      background: "rgba(30, 40, 30, 0.6)",
+    }}
+  >
+    {/* Header */}
+    <Box sx={{ mb: 6, textAlign: "center", mt: { xs: 8, sm: 8, md: 6 } , mr: { xs: 2, sm: 2,}}}>
       <Typography
-        variant="h4"
-        fontWeight="bold"
-        textAlign="center"
-        mb={4}
-        sx={{ color: theme.palette.text.primary }}
+        variant="h3"
+        fontWeight={900}
+        color="white"
+        sx={{
+          fontFamily: "'Montserrat', 'Roboto', sans-serif'",
+          fontSize: { xs: 20, sm: 28, md: "inherit" },
+          mt: {md: -5}
+        }}
       >
-        Financial Summary
+        Financial Dashboard
       </Typography>
-
-      <SummaryCards summary={summary} />
-<ChartsTabs summary={summary} />
-
+      <Typography
+        variant="subtitle1"
+        color="white"
+        sx={{
+          mt: 1,
+          fontFamily: "'Montserrat', 'Roboto', sans-serif'",
+          fontSize: { xs: 12, sm: 14, md: "inherit" },
+        }}
+      >
+        Sleek. Smart. Your finances, simplified.
+      </Typography>
     </Box>
-  );
-};
 
-export default SummaryPage;
+    {/* KPI Cards */}
+    <Grid
+  container
+  rowSpacing={{ xs: 2, sm: 3, md: 4 }} 
+  columnSpacing={{ xs: 1, sm: 2, md: 3 }} 
+  mb={6}
+  ml={{ xs: 0.5, sm: 0.5, md: 8 }}
+>
+
+      {kpiCards.map((k) => (
+        <Grid key={k.label} item xs={12} sm={6} md={3}>
+          <Paper
+            sx={{
+              p: 2,
+              mb: { xs: 2, sm: 0 },
+              borderRadius: 3,
+              height: "100%",
+              backdropFilter: "blur(10px)",
+              background: "primary.light",
+              boxShadow: "0 12px 28px rgba(0,0,0,0.06)",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}
+          >
+            <Box sx={{ flexGrow: 1 }}>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                alignItems="center"
+                spacing={1.5}
+              >
+                <Box
+                  sx={{
+                    width: { xs: 30, sm: 35, md: 40 },
+                    height: { xs: 30, sm: 35, md: 40 },
+                    borderRadius: "50%",
+                    background: k.color,
+                    color: "#fff",
+                    display: "grid",
+                    placeItems: "center",
+                  }}
+                >
+                  {k.icon}
+                </Box>
+                <Typography variant="subtitle2" color="text.secondary">
+                  {k.label}
+                </Typography>
+              </Stack>
+
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                alignItems="center"
+                spacing={1}
+                mt={1}
+              >
+                <Typography variant="h5" fontWeight={800}>
+                  {k.value}
+                </Typography>
+                {"trendUp" in k ? (
+                  k.trendUp ? (
+                    <ArrowUpward sx={{ color: k.color, fontSize: 18 }} />
+                  ) : (
+                    <ArrowDownward sx={{ color: k.color, fontSize: 18 }} />
+                  )
+                ) : null}
+              </Stack>
+
+              {k.sub ? (
+                <Typography variant="caption" color="text.secondary">
+                  {k.sub}
+                </Typography>
+              ) : null}
+            </Box>
+
+            {/* Bottom section */}
+            <Box>
+              {typeof k.progress === "number" ? (
+                <LinearProgress
+                  value={k.progress}
+                  variant="determinate"
+                  sx={{ borderRadius: 6, height: 8, mb: 1 }}
+                />
+              ) : null}
+
+              <Box sx={{ height: 46 }}>
+                <Sparkline values={k.spark} />
+              </Box>
+            </Box>
+          </Paper>
+        </Grid>
+      ))}
+    </Grid>
+
+    {/* Charts */}
+    <Grid container spacing={3} mb={3} ml={{ xs: 0, sm: 0, md: 8 }}>
+      {/* Monthly Income vs Expenses */}
+      <Grid item xs={12} md={4}>
+        <Paper
+          sx={{
+            p: 2.5,
+            height: { xs: 150, sm: 150, md: 420 },
+            width: { xs: 300, sm: 300, md: 550 },
+            maxWidth: { xs: 300, md: 550 },
+            borderRadius: 3,
+            display: "flex",
+            flexDirection: "column",
+            gap: 1.5,
+          }}
+        >
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            spacing={1}
+            alignItems="center"
+          >
+            <QueryStats fontSize="small" />
+            <Typography variant="h6" fontWeight={700}>
+              Monthly Income vs Expenses
+            </Typography>
+            <Box flexGrow={1} />
+            <MuiTooltip title="Export PNG">
+              <IconButton
+                size="small"
+                onClick={() => downloadChart(barRef, "income_vs_expenses.png")}
+              >
+                <FileDownload fontSize="small" />
+              </IconButton>
+            </MuiTooltip>
+          </Stack>
+          <Box sx={{ flex: 1 }}>
+            <Bar ref={barRef} data={barStackedIncomeExpense} options={optionsBarStacked} />
+          </Box>
+        </Paper>
+      </Grid>
+
+     <Grid item xs={12} md={4}>
+  <Paper
+    sx={{
+      p: 2.5,
+      width: "100%",
+      maxWidth: { xs: 300, md: 340 },
+      borderRadius: 3,
+      display: "flex",
+      flexDirection: "column",
+      gap: 1.5,
+      height: "auto", 
+      minHeight: { xs: 320, sm: 360, md: 420 }, 
+    }}
+  >
+    <Stack
+      direction={{ xs: "column", sm: "row" }}
+      spacing={1}
+      alignItems="center"
+    >
+      <PieChartOutline fontSize="small" />
+      <Typography variant="h6" fontWeight={700}>
+        Income Sources
+      </Typography>
+      <Box flexGrow={1} />
+      <MuiTooltip title="Export PNG">
+        <IconButton
+          size="small"
+          onClick={() => downloadChart(donutIncomeRef, "income_sources.png")}
+        >
+          <FileDownload fontSize="small" />
+        </IconButton>
+      </MuiTooltip>
+    </Stack>
+
+    {/* Chart Container */}
+    <Box
+      sx={{
+        position: "relative",
+        width: "100%",
+        height: { xs: 240, sm: 280, md: 320 }, 
+      }}
+    >
+      <Doughnut
+        ref={donutIncomeRef}
+        data={donutIncome}
+        options={optionsDonut}
+      />
+
+      {/* Center Overlay */}
+      <Box
+        sx={{
+          position: "absolute",
+          inset: 0,
+          display: "grid",
+          placeItems: "center",
+          pointerEvents: "none",
+          px: 1,
+        }}
+      >
+        <Box sx={{ textAlign: "center" }}>
+          <Typography
+            variant="subtitle2"
+            color="text.secondary"
+            fontSize={{ xs: 12, sm: 13 }}
+          >
+            Total
+          </Typography>
+          <Typography
+            variant="h6"
+            fontWeight={800}
+            fontSize={{ xs: 16, sm: 18 }}
+          >
+            €{formatCurrency(
+              incomeCategoryTotals.reduce((a, b) => a + b.value, 0)
+            )}
+          </Typography>
+        </Box>
+      </Box>
+    </Box>
+  </Paper>
+</Grid>
+
+      {/* Expense Breakdown */}
+      <Grid item xs={12} md={4}>
+<Paper
+    sx={{
+      p: 2.5,
+      width: "100%",
+      maxWidth: { xs: 300, md: 340 },
+      borderRadius: 3,
+      display: "flex",
+      flexDirection: "column",
+      gap: 1.5,
+      minHeight: { xs: 320, sm: 360, md: 420 },
+    }}
+  >
+    <Stack
+      direction={{ xs: "column", sm: "row" }}
+      spacing={1}
+      alignItems="center"
+    >
+      <PieChartOutline fontSize="small" />
+      <Typography variant="h6" fontWeight={700}>
+        Expense Breakdown
+      </Typography>
+      <Box flexGrow={1} />
+      <MuiTooltip title="Export PNG">
+        <IconButton
+          size="small"
+          onClick={() =>
+            downloadChart(donutExpenseRef, "expense_breakdown.png")
+          }
+        >
+          <FileDownload fontSize="small" />
+        </IconButton>
+      </MuiTooltip>
+    </Stack>
+
+    {/* Chart Container */}
+    <Box
+      sx={{
+        position: "relative",
+        width: "100%",
+        height: { xs: 240, sm: 280, md: 320 },
+      }}
+    >
+      <Doughnut
+        ref={donutExpenseRef}
+        data={donutExpense}
+        options={optionsDonut}
+      />
+
+      {/* Center Overlay */}
+      <Box
+        sx={{
+          position: "absolute",
+          inset: 0,
+          display: "grid",
+          placeItems: "center",
+          pointerEvents: "none",
+          px: 1,
+        }}
+      >
+        <Box sx={{ textAlign: "center" }}>
+          <Typography
+            variant="subtitle2"
+            color="text.secondary"
+            fontSize={{ xs: 12, sm: 13 }}
+          >
+            Total
+          </Typography>
+          <Typography
+            variant="h6"
+            fontWeight={800}
+            fontSize={{ xs: 16, sm: 18 }}
+          >
+            €{formatCurrency(
+              expenseCategoryTotals.reduce((a, b) => a + b.value, 0)
+            )}
+          </Typography>
+        </Box>
+      </Box>
+    </Box>
+  </Paper>
+</Grid>
+</Grid>
+
+    {/* Cash Flow */}
+<Paper
+  sx={{
+    p: 2.5,
+    mb: 3,
+    width: "100%",
+    ml: { xs: 0, sm: 0, md: 8 },
+    maxWidth: { xs: 300, sm: 300, md: 1360 },
+    borderRadius: 3,
+    display: "flex",
+    flexDirection: "column",
+  }}
+>
+  <Stack
+    direction={{ xs: "column", sm: "row" }}
+    spacing={1}
+    alignItems="center"
+    mb={1.5}
+  >
+    <TrendingUp fontSize="small" />
+    <Typography variant="h6" fontWeight={700}>
+      Cash Flow Trend
+    </Typography>
+    <Box flexGrow={1} />
+    <MuiTooltip title="Export PNG">
+      <IconButton
+        size="small"
+        onClick={() => downloadChart(cashFlowRef, "cash_flow_trend.png")}
+      >
+        <FileDownload fontSize="small" />
+      </IconButton>
+    </MuiTooltip>
+  </Stack>
+
+  <Box sx={{ height: { xs: 250, sm: 300, md: 360 } }}>
+    <Line ref={cashFlowRef} data={cashFlowLine} options={optionsCashFlow} />
+  </Box>
+</Paper>
+  {/* Transactions Table */}
+<Paper
+  sx={{
+    p: 2,
+    borderRadius: 3,
+    ml: { xs: 0, sm: 0, md: 8 }, 
+    maxWidth: {sm: 310, xs: 310, md: 1370 }, 
+  }}
+>
+  <Stack
+    direction="row"
+    alignItems="center"
+    justifyContent="space-between"
+    mb={1.5}
+  >
+    <Typography variant="h6" fontWeight={700}>
+      Recent Transactions
+    </Typography>
+    <Chip
+      label={`${transactionsSorted.length} total`}
+      variant="outlined"
+      size="small"
+    />
+  </Stack>
+  <Divider sx={{ mb: 1.5 }} />
+  <TableContainer sx={{ overflowX: "auto" }}>
+    <Table size="small">
+      <TableHead>
+        <TableRow>
+          <TableCell style={{ whiteSpace: "nowrap" }}>Date</TableCell>
+          <TableCell>Category</TableCell>
+          <TableCell>Type</TableCell>
+          <TableCell align="right" style={{ whiteSpace: "nowrap" }}>
+            Amount (€)
+          </TableCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {pagedTx.map((t) => (
+          <TableRow key={t.id || `${t._date?.toISOString()}-${t.amount}`}>
+            <TableCell>
+              {t._date instanceof Date && !isNaN(t._date)
+                ? t._date.toLocaleDateString()
+                : t.date || "-"}
+            </TableCell>
+            <TableCell>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems="center">
+                <MuiTooltip title={t.category?.type || ""}>
+                  <Box
+                    sx={{
+                      width: 4,
+                      height: 8,
+                      borderRadius: "50%",
+                      background:
+                        t.type === "income"
+                          ? theme.palette.success.main
+                          : theme.palette.error.main,
+                    }}
+                  />
+                </MuiTooltip>
+                <Typography variant="body2">
+                  {t.category?.name || "Uncategorized"}
+                </Typography>
+              </Stack>
+            </TableCell>
+            <TableCell>
+              <Typography
+                variant="body2"
+                sx={{
+                  color:
+                    t.type === "income"
+                      ? theme.palette.success.main
+                      : theme.palette.error.main,
+                  fontWeight: 600,
+                  textTransform: "capitalize",
+                }}
+              >
+                {t.type}
+              </Typography>
+            </TableCell>
+            <TableCell align="right">
+              {formatCurrency(parseFloat(t.amount || 0))}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  </TableContainer>
+
+  <TablePagination
+    component="div"
+    count={transactionsSorted.length}
+    page={page}
+    onPageChange={(_, p) => setPage(p)}
+    rowsPerPage={rowsPerPage}
+    onRowsPerPageChange={(e) => {
+      setRowsPerPage(parseInt(e.target.value, 10));
+      setPage(0);
+    }}
+    rowsPerPageOptions={[5, 10, 25, 50]}
+  />
+</Paper>
+
+
+    <Box height={24} />
+  </Box>
+);
+}

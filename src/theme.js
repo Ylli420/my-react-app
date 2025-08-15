@@ -27,13 +27,13 @@ const SetTheme  = (mode = 'light') =>
               paper: '#1E1E1E',
             },
             primary: {
-              main: '#35513A',    // dark green, replaces blue
+              main: '#35513A', 
               light: '#4C7156',
               dark: '#223322',
               contrastText: '#ddd',
             },
             text: {
-              primary: '#ddd',   // light text on dark bg
+              primary: '#ddd',  
               secondary: '#8AB4A8',
             },
           }),

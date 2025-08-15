@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import axios from '../axios';
+import { GrEdit } from 'react-icons/gr';
+import { MdCreateNewFolder, MdDelete } from 'react-icons/md';
 import {
   Box,
   Typography,
@@ -8,17 +10,17 @@ import {
   CircularProgress,
   Stack,
   LinearProgress,
-  useTheme,
   useMediaQuery,
   Card,
-  CardContent,
   IconButton,
   Grid,
   Divider,
   Pagination,
 } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
+import { FaPiggyBank } from 'react-icons/fa';
 import { motion, AnimatePresence } from 'framer-motion';
+import SavingsIcon from './finance.svg';
+import { useTheme } from '@mui/material/styles';
 
 const ITEMS_PER_PAGE = 5;
 
@@ -39,6 +41,10 @@ const SavingsGoalsPage = () => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
+  // helpers
+  const fmtMoney = (n) => `€${(Number(n) || 0).toLocaleString()}`;
+  const clamp = (n, min, max) => Math.min(Math.max(n, min), max);
+
   const resetForm = () => {
     setForm({
       goal_name: '',
@@ -51,7 +57,7 @@ const SavingsGoalsPage = () => {
   const fetchGoals = useCallback(async () => {
     try {
       const res = await axios.get('/savings-goals');
-      setGoals(res.data);
+      setGoals(res.data || []);
     } catch (err) {
       console.error('Error fetching goals:', err);
       setError('Failed to fetch savings goals.');
@@ -65,7 +71,8 @@ const SavingsGoalsPage = () => {
   }, [fetchGoals]);
 
   const handleChange = useCallback((e) => {
-    setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    setForm((f) => ({ ...f, [name]: value }));
   }, []);
 
   const handleAddOrUpdateGoal = async (e) => {
@@ -74,6 +81,8 @@ const SavingsGoalsPage = () => {
     setLoading(true);
 
     const { goal_name, target_amount, current_amount, target_date } = form;
+
+    // validations
     if (!goal_name.trim()) {
       setError('Goal name is required');
       setLoading(false);
@@ -84,7 +93,7 @@ const SavingsGoalsPage = () => {
       setLoading(false);
       return;
     }
-    if (current_amount && Number(current_amount) < 0) {
+    if (current_amount !== '' && Number(current_amount) < 0) {
       setError('Current amount cannot be negative');
       setLoading(false);
       return;
@@ -104,23 +113,40 @@ const SavingsGoalsPage = () => {
       return;
     }
 
+    // payload (ensure numbers go as numbers)
+    const payload = {
+      goal_name: goal_name.trim(),
+      target_amount: Number(target_amount),
+      current_amount: current_amount === '' ? 0 : Number(current_amount),
+      target_date,
+    };
+
     try {
-      let res;
       if (editingGoalId) {
-        res = await axios.put(`/savings-goals/${editingGoalId}`, form);
-        setGoals((prev) =>
-          prev.map((g) => (g.id === editingGoalId ? res.data : g))
-        );
+        const res = await axios.put(`/savings-goals/${editingGoalId}`, payload);
+        setGoals((prev) => prev.map((g) => (g.id === editingGoalId ? res.data : g)));
         setEditingGoalId(null);
       } else {
-        res = await axios.post('/savings-goals', form);
+        const res = await axios.post('/savings-goals', payload);
         setGoals((prev) => [...prev, res.data]);
+        // jump to last page if new item overflows current page
+        const totalAfter = prevLengthToPages(goals.length + 1);
+        setCurrentPage(totalAfter);
       }
       resetForm();
     } catch (err) {
       const msg =
-        err.response?.status === 422
-          ? Object.values(err.response.data)[0]
+        err?.response?.status === 422
+          ? // Attempt to extract first validation error message shape { errors: {field: [msg]} } or plain map
+            (() => {
+              const data = err.response.data;
+              if (data?.errors) {
+                const firstKey = Object.keys(data.errors)[0];
+                return data.errors[firstKey]?.[0] || 'Validation error.';
+              }
+              const vals = Object.values(data || {});
+              return typeof vals[0] === 'string' ? vals[0] : 'Validation error.';
+            })()
           : 'Failed to save goal.';
       setError(msg);
     } finally {
@@ -132,7 +158,12 @@ const SavingsGoalsPage = () => {
     if (!window.confirm('Are you sure you want to delete this goal?')) return;
     try {
       await axios.delete(`/savings-goals/${id}`);
-      setGoals((prev) => prev.filter((g) => g.id !== id));
+      setGoals((prev) => {
+        const next = prev.filter((g) => g.id !== id);
+        const totalPagesAfter = Math.max(1, Math.ceil(next.length / ITEMS_PER_PAGE));
+        setCurrentPage((p) => Math.min(p, totalPagesAfter));
+        return next;
+      });
       if (editingGoalId === id) {
         setEditingGoalId(null);
         resetForm();
@@ -144,114 +175,223 @@ const SavingsGoalsPage = () => {
 
   const handleEditClick = (goal) => {
     setForm({
-      goal_name: goal.goal_name,
-      target_amount: goal.target_amount,
-      current_amount: goal.current_amount,
-      target_date: goal.target_date,
+      goal_name: goal.goal_name ?? '',
+      target_amount: goal.target_amount ?? '',
+      current_amount: goal.current_amount ?? '',
+      target_date: (goal.target_date || '').slice(0, 10), 
     });
     setEditingGoalId(goal.id);
     setError('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const totalPages = Math.ceil(goals.length / ITEMS_PER_PAGE);
+  const prevLengthToPages = (len) => Math.max(1, Math.ceil(len / ITEMS_PER_PAGE));
+
+  const totalPages = prevLengthToPages(goals.length);
   const paginatedGoals = goals.slice(
     (currentPage - 1) * ITEMS_PER_PAGE,
     currentPage * ITEMS_PER_PAGE
   );
-  const handlePageChange = (e, value) => setCurrentPage(value);
+
+  const handlePageChange = (_e, value) => setCurrentPage(value);
 
   return (
-    <Box maxWidth={1100} mx="auto" py={6} px={2} bgcolor={theme.palette.primary.light} minHeight="100vh">
+  <Box
+    width="100%"
+    height="100%"
+    minHeight="100vh"
+    py={isMobile ? 3 : 6}
+    px={isMobile ? 2 : 3}
+    bgcolor={theme.palette.background.paper}
+    sx={{
+      fontFamily: 'Roboto, sans-serif',
+      overflowX: 'hidden',
+    }}
+  >
+    <Box maxWidth={1000} mx="auto">
       {/* Header */}
-      <Box textAlign="center" mb={6}>
-        <Typography variant="h4" fontWeight="bold" color="text.primary">
-          💰 Savings Goals
+      <Box
+        textAlign="center"
+        mb={isMobile ? 3 : 5}
+        sx={{ mt: { md: -4, xs: 6, sm: 6 }}}
+      >
+       <Box
+  component="img"
+  src={SavingsIcon}
+  alt="Savings Icon"
+  sx={{
+    width: { xs: '72px', md: '90px' },
+    height: 'auto',
+    ml: { md: 8 },
+    mr: { xs: 1, md: 2 },  
+  }}
+/>
+
+        <FaPiggyBank
+          size={isMobile ? 44 : 56}
+          color={theme.palette.primary.main}
+        />
+        <Typography
+          variant={isMobile ? 'h4' : 'h3'}
+          fontWeight="700"
+          color={theme.palette.text.primary}
+          sx={{ ml: { sm: -4, xs: -4 , md: 8} }}
+          mt={1}
+        >
+          Savings Goals
         </Typography>
-        <Typography variant="subtitle1" color="text.secondary">
+        <Typography
+          variant="subtitle1"
+          color={theme.palette.text.secondary}
+          mt={0.5}
+          sx={{ ml: { sm: -4, xs: -4 , md: 8} }}
+        >
           Track your savings progress and stay motivated
         </Typography>
       </Box>
 
       {/* Form */}
-      <Card sx={{ p: 5, mb: 6, borderRadius: 3, boxShadow: 4, backgroundColor: theme.palette.primary.light }}>
-        <Typography variant="h6" fontWeight="bold" mb={2} color="text.primary">
-          {editingGoalId ? '✏️ Edit Goal' : '🎯 Add New Goal'}
+      <Card
+        sx={{
+          p: isMobile ? 2 : 4,
+          mb: isMobile ? 3 : 5,
+          borderRadius: 3,
+          width: '100%',
+          mt: {md: -4},
+          boxShadow: 3,
+          backgroundColor: theme.palette.background.paper,
+        }}
+      >
+        <Typography
+          variant="h6"
+          fontWeight="700"
+          mb={2}
+          color={theme.palette.text.primary}
+        >
+          {editingGoalId ? (
+            <>
+              <GrEdit /> Edit Goal
+            </>
+          ) : (
+            <>
+              <MdCreateNewFolder /> Add New Goal
+            </>
+          )}
         </Typography>
-        <Divider sx={{ mb: 3 }} />
+        <Divider sx={{ mb: 3, borderColor: theme.palette.primary.light }} />
         <Box component="form" onSubmit={handleAddOrUpdateGoal}>
-          <Stack spacing={3}>
-            <TextField
-              fullWidth
-              label="Goal Name"
-              name="goal_name"
-              value={form.goal_name}
-              onChange={handleChange}
-              size="medium"
-              required
-              InputLabelProps={{ style: { color: theme.palette.text.primary } }}
-            />
-            <TextField
-              fullWidth
-              label="Target Amount (€)"
-              name="target_amount"
-              type="number"
-              value={form.target_amount}
-              onChange={handleChange}
-              size="medium"
-              required
-              inputProps={{ min: 0 }}
-            />
-            <TextField
-              fullWidth
-              label="Current Amount (€)"
-              name="current_amount"
-              type="number"
-              value={form.current_amount}
-              onChange={handleChange}
-              size="medium"
-              inputProps={{ min: 0 }}
-            />
-            <TextField
-              fullWidth
-              label="Target Date"
-              name="target_date"
-              type="date"
-              value={form.target_date}
-              onChange={handleChange}
-              size="medium"
-              required
-              InputLabelProps={{ shrink: true }}
-            />
-            {error && (
-              <Typography color="error" variant="body2">
-                {error}
-              </Typography>
-            )}
-            <Stack direction="row" spacing={2} mt={1}>
-              <Button
-                variant="contained"
-                type="submit"
-                disabled={loading}
-                sx={{ flex: 1, fontWeight: 'bold' }}
-              >
-                {loading
-                  ? <CircularProgress size={24} color="inherit" />
-                  : editingGoalId ? 'Update Goal' : 'Add Goal'}
-              </Button>
-              {editingGoalId && (
-                <Button
-                  variant="outlined"
-                  onClick={() => {
-                    setEditingGoalId(null);
-                    resetForm();
-                    setError('');
-                  }}
-                  sx={{ flex: 1 }}
-                >
-                  Cancel
-                </Button>
+          <Grid container spacing={isMobile ? 2 : 2}>
+            <Grid item xs={12} sm={6} md={3}>
+              <TextField
+                fullWidth
+                label="Goal Name"
+                name="goal_name"
+                value={form.goal_name}
+                onChange={handleChange}
+                sx={{
+                  width:{md:343}
+                }}
+                size="medium"
+                InputLabelProps={{
+                  style: { color: theme.palette.text.primary },
+                }}
+              />
+            </Grid>
+            <Grid item xs={12} sm={6} md={3}>
+              <TextField
+                fullWidth
+                label="Target Amount (€)"
+                name="target_amount"
+                type="number"
+                value={form.target_amount}
+                onChange={handleChange}
+                size="medium"
+                inputProps={{ min: 0, step: '0.01' }}
+              />
+            </Grid>
+            <Grid item xs={12} sm={6} md={3}>
+              <TextField
+                fullWidth
+                label="Current Amount (€)"
+                name="current_amount"
+                type="number"
+                value={form.current_amount}
+                onChange={handleChange}
+                size="medium"
+                inputProps={{ min: 0, step: '0.01' }}
+              />
+            </Grid>
+            <Grid item xs={12} sm={6} md={3}>
+              <TextField
+                fullWidth
+                label="Target Date"
+                name="target_date"
+                type="date"
+                value={form.target_date}
+                onChange={handleChange}
+                size="medium"
+                InputLabelProps={{ shrink: true }}
+              />
+            </Grid>
+          </Grid>
+
+          {error && (
+            <Typography
+              color={theme.palette.error.main}
+              variant="body2"
+              mt={2}
+            >
+              {error}
+            </Typography>
+          )}
+
+          <Stack
+            direction={isMobile ? 'column' : 'row'}
+            spacing={2}
+            mt={3}
+          >
+            <Button
+              variant="contained"
+              type="submit"
+              disabled={loading}
+              sx={{
+                flex: 1,
+                fontWeight: 'bold',
+                backgroundColor: theme.palette.primary.main,
+                '&:hover': {
+                  backgroundColor: theme.palette.primary.dark,
+                },
+              }}
+            >
+              {loading ? (
+                <CircularProgress size={24} color="inherit" />
+              ) : editingGoalId ? (
+                'Update Goal'
+              ) : (
+                'Add Goal'
               )}
-            </Stack>
+            </Button>
+            {editingGoalId && (
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  setEditingGoalId(null);
+                  resetForm();
+                  setError('');
+                }}
+                sx={{
+                  flex: 1,
+                  borderColor: theme.palette.primary.main,
+                  color: theme.palette.primary.main,
+                  '&:hover': {
+                    backgroundColor: theme.palette.primary.light,
+                    borderColor: theme.palette.primary.dark,
+                  },
+                }}
+              >
+                Cancel
+              </Button>
+            )}
           </Stack>
         </Box>
       </Card>
@@ -259,81 +399,182 @@ const SavingsGoalsPage = () => {
       {/* Goals List */}
       {fetching ? (
         <Box textAlign="center" py={10}>
-          <CircularProgress />
+          <CircularProgress sx={{ color: theme.palette.primary.main }} />
         </Box>
-      ) : paginatedGoals.length === 0 ? (
-        <Box textAlign="center" py={10}>
-          <Typography variant="h6" color="text.secondary">
+      ) : goals.length === 0 ? (
+        <Box
+          textAlign="center"
+          py={8}
+          px={3}
+          borderRadius={3}
+          sx={{
+            backgroundColor: theme.palette.background.paper,
+            border: `1px solid ${theme.palette.primary.light}`,
+          }}
+        >
+          <Typography variant="h6" color={theme.palette.text.secondary}>
             No savings goals yet. Start saving now! 💡
           </Typography>
+          <Button
+            variant="contained"
+            sx={{
+              mt: 2,
+              backgroundColor: theme.palette.primary.main,
+              '&:hover': { backgroundColor: theme.palette.primary.dark },
+            }}
+            onClick={() =>
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }
+          >
+            Add your first goal
+          </Button>
         </Box>
       ) : (
         <>
-          <Grid container spacing={4}>
+      <Grid 
+      sx={{
+        ml:{md:8},
+      }}
+  container
+  spacing={3} 
+  justifyContent="center" 
+  alignItems="stretch"
+>
             <AnimatePresence>
               {paginatedGoals.map((goal) => {
-                const progress = Math.min(
-                  100,
-                  (Number(goal.current_amount) / Number(goal.target_amount)) * 100 || 0
-                );
-                const remaining = Math.max(
+                const target = Number(goal.target_amount) || 0;
+                const current = Number(goal.current_amount) || 0;
+                const rawPct =
+                  target > 0 ? (current / target) * 100 : 0;
+                const progress = clamp(
+                  Math.round(rawPct),
                   0,
-                  Number(goal.target_amount) - Number(goal.current_amount)
+                  100
                 );
-                const daysLeft = Math.ceil(
-                  (new Date(goal.target_date) - new Date()) / (1000 * 60 * 60 * 24)
+                const remaining = Math.max(0, target - current);
+
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                const goalDate = goal.target_date
+                  ? new Date(goal.target_date)
+                  : null;
+                if (goalDate) goalDate.setHours(0, 0, 0, 0);
+                const diffMs =
+                  goalDate && !isNaN(goalDate)
+                    ? goalDate.getTime() - today.getTime()
+                    : 0;
+                const daysLeft = Math.max(
+                  0,
+                  Math.ceil(diffMs / (1000 * 60 * 60 * 24))
                 );
 
                 return (
-                  <Grid item xs={12} sm={12} md={6} key={goal.id}>
-                    <motion.div
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
-                      transition={{ duration: 0.3 }}
-                      layout
-                    >
+                  <Grid
+                    item
+                    xs={12}
+                    sm={6}
+                    md={3}
+                    key={goal.id}
+                    sx={{ display: 'flex' }}
+                  >
+                    <motion.div style={{ width: '100%' }}>
                       <Card
                         onClick={() => handleEditClick(goal)}
                         sx={{
-                          borderRadius: 3,
-                          boxShadow: 3,
-                          cursor: 'pointer',
-                          p: 3,
                           height: '100%',
-                          backgroundColor: theme.palette.background.paper,
-                          '&:hover': { transform: 'scale(1.02)', boxShadow: 5 },
+                          width: {md:'250px'},
+                          borderRadius: 3,
+                          boxShadow: 4,
+                          p: 2.5,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          transition:
+                            'transform .2s, box-shadow .2s',
+                          '&:hover': {
+                            transform: 'translateY(-2px)',
+                            boxShadow: 6,
+                          },
+                          backgroundColor:
+                            theme.palette.background.paper,
+                          border: `1px solid ${theme.palette.primary.light}`,
                         }}
                       >
-                        <Stack direction="row" justifyContent="space-between" alignItems="center">
-                          <Box flex={1} mr={2}>
-                            <Typography variant="h6" fontWeight="bold" color="text.primary">
-                              {goal.goal_name}
-                            </Typography>
-                            <LinearProgress
-                              variant="determinate"
-                              value={progress}
-                              sx={{
-                                height: 10,
-                                borderRadius: 5,
-                                mt: 1,
-                                backgroundColor: '#e0e0e0',
-                                '& .MuiLinearProgress-bar': { backgroundColor: '#4CAF50' },
-                              }}
-                            />
-                            <Typography variant="body2" color="text.secondary" mt={0.5}>
-                              €{goal.current_amount} / €{goal.target_amount} • {remaining} left • {daysLeft} days remaining
-                            </Typography>
-                          </Box>
-                          <IconButton
-                            edge="end"
-                            aria-label={`Delete goal ${goal.goal_name}`}
-                            onClick={(e) => { e.stopPropagation(); handleDelete(goal.id); }}
-                            sx={{ color: 'error.main' }}
+                        <Stack
+                          direction="row"
+                          alignItems="center"
+                          justifyContent="space-between"
+                          mb={1}
+                        >
+                          <Typography
+                            variant="subtitle1"
+                            fontWeight="700"
+                            noWrap
                           >
-                            <DeleteIcon />
+                            {goal.goal_name}
+                          </Typography>
+                          <IconButton
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDelete(goal.id);
+                            }}
+                            sx={{
+                              color: theme.palette.error.main,
+                            }}
+                            size={
+                              isMobile ? 'small' : 'medium'
+                            }
+                          >
+                            <MdDelete />
                           </IconButton>
                         </Stack>
+
+                        <Box
+                          sx={{
+                            position: 'relative',
+                            mt: 1,
+                          }}
+                        >
+                          <LinearProgress
+                            variant="determinate"
+                            value={progress}
+                            sx={{
+                              height: 10,
+                              borderRadius: 5,
+                              backgroundColor:
+                                theme.palette.primary.light,
+                              '& .MuiLinearProgress-bar': {
+                                backgroundColor:
+                                  theme.palette.success.main,
+                              },
+                            }}
+                          />
+                          <Box
+                            sx={{
+                              position: 'absolute',
+                              top: -22,
+                              right: 0,
+                              px: 1,
+                              py: 0.25,
+                              borderRadius: 1,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              backgroundColor:
+                                theme.palette.primary.light,
+                            }}
+                          >
+                            {progress}%
+                          </Box>
+                        </Box>
+
+                        <Typography variant="body2" mt={1}>
+                          {fmtMoney(current)} /{' '}
+                          {fmtMoney(target)}
+                        </Typography>
+                        <Typography variant="caption">
+                          {fmtMoney(remaining)} left • {daysLeft}{' '}
+                          {daysLeft === 1 ? 'day' : 'days'} left
+                        </Typography>
                       </Card>
                     </motion.div>
                   </Grid>
@@ -343,8 +584,8 @@ const SavingsGoalsPage = () => {
           </Grid>
 
           {/* Pagination */}
-          {goals.length > ITEMS_PER_PAGE && (
-            <Box textAlign="center" mt={4}>
+          {totalPages > 1 && (
+            <Stack alignItems="center" mb={2}>
               <Pagination
                 count={totalPages}
                 page={currentPage}
@@ -352,12 +593,13 @@ const SavingsGoalsPage = () => {
                 color="primary"
                 shape="rounded"
               />
-            </Box>
+            </Stack>
           )}
         </>
       )}
     </Box>
-  );
-};
+  </Box>
+);
 
+}
 export default SavingsGoalsPage;
